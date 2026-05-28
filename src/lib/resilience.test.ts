@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { resetChaos, updateChaos } from "./state";
+import { runIncident } from "./resilience";
+
+describe("resilience policy", () => {
+  it("runs a healthy incident in demo mode", async () => {
+    resetChaos();
+    const result = await runIncident();
+
+    expect(result.mode).toBe("demo");
+    expect(result.resilienceScore).toBe(100);
+    expect(result.events.some((event) => event.status === "failed")).toBe(false);
+  });
+
+  it("recovers from an LLM brownout with fallback model and cached synthesis", async () => {
+    resetChaos();
+    updateChaos({ llmError: true });
+
+    const result = await runIncident();
+
+    expect(result.events.some((event) => event.name === "virtual-model.fallback" && event.status === "recovered")).toBe(true);
+    expect(result.resolvedModel).toContain("fallback");
+    expect(result.resilienceScore).toBeLessThan(100);
+  });
+
+  it("degrades safely when MCP tools time out, malform output, or deny writes", async () => {
+    resetChaos();
+    updateChaos({ mcpTimeout: true, mcpMalformed: true, mcpPermission: true, apiRateLimit: true });
+
+    const result = await runIncident();
+
+    expect(result.events.some((event) => event.fallbackReason === "mcp_timeout_cached_metrics")).toBe(true);
+    expect(result.events.some((event) => event.fallbackReason === "malformed_tool_response_schema_repair")).toBe(true);
+    expect(result.events.some((event) => event.fallbackReason === "mcp_policy_requires_human_approval")).toBe(true);
+    expect(result.incidentReport.failedComponents.length).toBeGreaterThan(0);
+    expect(result.transcript.some((item) => item.content.includes("Escalation draft"))).toBe(true);
+  });
+});
