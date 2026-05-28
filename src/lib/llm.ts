@@ -112,7 +112,7 @@ export async function completeIncidentAnalysis(evidence: string[], chaos: ChaosC
   if (!config.demoMode && !chaos.llmError && !chaos.gatewayBrownout && !chaos.apiRateLimit) {
     const started = performance.now();
     try {
-      const live = await callTrueFoundry(prompt, chaos.llmLatency ? 900 : 3500);
+      const live = await callTrueFoundry(prompt, chaos.llmLatency ? 900 : 12000);
       events.push(
         event(
           "virtual-model.primary",
