@@ -23,6 +23,17 @@ describe("resilience policy", () => {
     expect(result.resilienceScore).toBeLessThan(100);
   });
 
+  it("honors request-scoped chaos for serverless incident runs", async () => {
+    resetChaos();
+
+    const result = await runIncident({ chaos: { gatewayBrownout: true, mcpCrash: true } });
+
+    expect(result.chaos.gatewayBrownout).toBe(true);
+    expect(result.chaos.mcpCrash).toBe(true);
+    expect(result.events.some((event) => event.fallbackReason === "gateway_brownout_route_ejected")).toBe(true);
+    expect(result.events.some((event) => event.fallbackReason === "mcp_server_500_cached_response")).toBe(true);
+  });
+
   it("degrades safely when MCP tools time out, malform output, or deny writes", async () => {
     resetChaos();
     updateChaos({ mcpTimeout: true, mcpMalformed: true, mcpPermission: true, apiRateLimit: true });

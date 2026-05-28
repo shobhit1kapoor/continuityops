@@ -3,6 +3,18 @@ import { completeIncidentAnalysis } from "./llm";
 import { callIncidentTool } from "./mcp-tools";
 import type { IncidentRunRequest, IncidentRunResult, LedgerEvent, TranscriptMessage } from "./types";
 
+const defaultChaos = {
+  llmError: false,
+  llmLatency: false,
+  apiRateLimit: false,
+  gatewayBrownout: false,
+  mcpTimeout: false,
+  mcpCrash: false,
+  mcpMalformed: false,
+  mcpPermission: false,
+  partialOutage: false
+};
+
 function now() {
   return new Date().toISOString();
 }
@@ -44,7 +56,7 @@ function scoreEvents(events: LedgerEvent[]) {
 }
 
 export async function runIncident(request: IncidentRunRequest = {}): Promise<IncidentRunResult> {
-  const chaos = getChaos();
+  const chaos = { ...defaultChaos, ...getChaos(), ...request.chaos };
   const events: LedgerEvent[] = [
     {
       id: `system-${Math.random().toString(36).slice(2, 9)}`,

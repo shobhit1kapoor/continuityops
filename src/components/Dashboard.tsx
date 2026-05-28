@@ -509,6 +509,8 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
   const [chaos, setChaos] = useState<ChaosConfig>(initialChaos);
   const [result, setResult] = useState<IncidentRunResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [chaosLoading, setChaosLoading] = useState(false);
+  const [chaosLoaded, setChaosLoaded] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [prompt, setPrompt] = useState("Checkout p95 latency breached 2.5s, cart errors are up, and conversion dropped 18%.");
 
@@ -521,16 +523,20 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
   const mcpStatus: EventStatus = chaos.mcpCrash || chaos.mcpTimeout ? "recovered" : chaos.mcpMalformed || chaos.partialOutage ? "degraded" : "success";
   const fallbackCount = result?.events.filter((event) => event.status === "recovered").length || (activeChaos ? 3 : 0);
 
-  async function loadHealth() {
+  async function loadHealth(syncChaos = true) {
     const response = await fetch("/api/health", { cache: "no-store" });
     const payload = (await response.json()) as HealthResponse;
     setHealth(payload);
-    setChaos({ ...initialChaos, ...payload.chaos });
+    if (syncChaos) {
+      setChaos({ ...initialChaos, ...payload.chaos });
+      setChaosLoaded(Object.values(payload.chaos).some(Boolean));
+    }
   }
 
   async function setChaosValue(key: keyof ChaosConfig, value: boolean) {
     const next = { ...chaos, [key]: value };
     setChaos(next);
+    setChaosLoaded(Object.values(next).some(Boolean));
     const response = await fetch("/api/chaos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -538,6 +544,7 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
     });
     const payload = (await response.json()) as { chaos: ChaosConfig };
     setChaos({ ...initialChaos, ...payload.chaos });
+    setChaosLoaded(Object.values(payload.chaos).some(Boolean));
   }
 
   async function resetChaos() {
@@ -548,6 +555,7 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
     });
     const payload = (await response.json()) as { chaos: ChaosConfig };
     setChaos({ ...initialChaos, ...payload.chaos });
+    setChaosLoaded(false);
   }
 
   async function runIncident() {
@@ -556,7 +564,7 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
       const response = await fetch("/api/incident/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, demo: scriptedDemo })
+        body: JSON.stringify({ prompt, demo: scriptedDemo, chaos })
       });
       const payload = (await response.json()) as IncidentRunResult;
       setResult(payload);
@@ -574,17 +582,33 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
       llmLatency: true,
       apiRateLimit: true,
       gatewayBrownout: true,
+      mcpTimeout: true,
       mcpCrash: true,
       mcpMalformed: true,
       mcpPermission: true,
       partialOutage: true
     };
+    setChaosLoading(true);
+    setChaosLoaded(false);
     setChaos(next);
-    await fetch("/api/chaos", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(next)
-    });
+    setResult(null);
+    window.localStorage.removeItem("continuityops:last-report");
+
+    try {
+      const response = await fetch("/api/chaos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next)
+      });
+
+      if (response.ok) {
+        const payload = (await response.json()) as { chaos: ChaosConfig };
+        setChaos({ ...next, ...payload.chaos });
+      }
+    } finally {
+      setChaosLoading(false);
+      setChaosLoaded(true);
+    }
   }
 
   useEffect(() => {
@@ -600,7 +624,7 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
     if (scriptedDemo) {
       void (async () => {
         await loadScriptedChaos();
-        await loadHealth();
+        await loadHealth(false);
       })();
       return;
     }
@@ -625,9 +649,9 @@ export function Dashboard({ scriptedDemo = false, initialView = "control" }: { s
                 <p>Monitor failover, MCP health, gateway policy, and graceful user experience during infrastructure chaos.</p>
               </div>
               <div className="headingActions">
-                <button className="outlineAction" onClick={loadScriptedChaos}>
-                  <SlidersHorizontal size={16} />
-                  Load demo chaos
+                <button className="outlineAction" onClick={loadScriptedChaos} disabled={chaosLoading}>
+                  {chaosLoading ? <Loader2 className="spin" size={16} /> : chaosLoaded ? <Check size={16} /> : <SlidersHorizontal size={16} />}
+                  {chaosLoading ? "Loading chaos" : chaosLoaded ? "Demo chaos loaded" : "Load demo chaos"}
                 </button>
                 <button className="solidAction" onClick={runIncident} disabled={loading}>
                   {loading ? <Loader2 className="spin" size={16} /> : <Zap size={16} />}

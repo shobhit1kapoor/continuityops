@@ -44,6 +44,7 @@ export type IncidentRunRequest = {
   prompt?: string;
   scenario?: "checkout-latency" | "api-error-rate";
   demo?: boolean;
+  chaos?: Partial<ChaosConfig>;
 };
 
 export type IncidentRunResult = {
